@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="立体キューブで遊ぶ、16数字の3Dナンプレ。">
+  <meta name="theme-color" content="#030712">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <title>HEXA CUBE SUDOKU PRO - 3D 16-Number Puzzle</title>
+  <script src="./assets/tailwind.js"></script>
+  <script src="./assets/three.min.js"></script>
+  <script src="./assets/OrbitControls.js"></script>
+  <script src="./assets/tween.umd.js"></script>
+  <link href="./assets/fonts.css" rel="stylesheet">
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background-color: #030712;
+      font-family: 'Rajdhani', sans-serif;
+      touch-action: none;
+      color: #e0f2fe;
+    }
+    .title-font {
+      font-family: 'Orbitron', sans-serif;
+    }
+    #canvas-container {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+    #ui-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .pointer-events-auto {
+      pointer-events: auto;
+    }
+    ::-webkit-scrollbar { width: 0px; }
+    
+    .glass-panel {
+      background: rgba(8, 15, 30, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(34, 211, 238, 0.25);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), inset 0 0 15px rgba(34, 211, 238, 0.05);
+    }
+
+    .btn-cyber {
+      background: rgba(6, 182, 212, 0.12);
+      border: 1px solid rgba(6, 182, 212, 0.45);
+      color: #cffafe;
+      transition: all 0.15s ease-out;
+      position: relative;
+      overflow: hidden;
+    }
+    .btn-cyber:hover:not(:disabled), .btn-cyber:active:not(:disabled) {
+      background: rgba(6, 182, 212, 0.35);
+      border-color: #22d3ee;
+      box-shadow: 0 0 12px rgba(34, 211, 238, 0.5);
+      transform: translateY(-1px);
+    }
+    .btn-cyber:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+    .btn-cyber:disabled {
+      opacity: 0.25;
+      cursor: not-allowed;
+      border-color: rgba(6, 182, 212, 0.15);
+    }
+    .btn-cyber.active-mode {
+      background: rgba(234, 179, 8, 0.25);
+      border-color: #facc15;
+      color: #fef08a;
+      box-shadow: 0 0 15px rgba(234, 179, 8, 0.4);
+    }
+    .btn-cyber.completed-num {
+      opacity: 0.35;
+      border-color: rgba(34, 197, 94, 0.4);
+      color: #86efac;
+    }
+
+    #loading {
+      position: fixed;
+      inset: 0;
+      background: #030712;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.5s ease;
+    }
+    .loader-cube {
+      width: 64px;
+      height: 64px;
+      border: 2px solid #22d3ee;
+      animation: spin 2s infinite ease-in-out;
+      box-shadow: 0 0 25px rgba(34, 211, 238, 0.6), inset 0 0 20px rgba(34, 211, 238, 0.4);
+    }
+    @keyframes spin {
+      0% { transform: rotateX(0deg) rotateY(0deg); }
+      50% { transform: rotateX(180deg) rotateY(180deg); border-color: #a855f7; box-shadow: 0 0 25px rgba(168, 85, 247, 0.6); }
+      100% { transform: rotateX(360deg) rotateY(360deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Loading Overlay -->
+  <div id="loading">
+    <div class="loader-cube mb-8"></div>
+    <div id="loading-text" class="text-cyan-400 text-xl sm:text-2xl title-font tracking-widest animate-pulse">INITIALIZING 3D MATRIX...</div>
+  </div>
+
+  <!-- 3D Canvas -->
+  <div id="canvas-container"></div>
+
+  <!-- UI Overlay -->
+  <div id="ui-layer">
+    <!-- Top Header -->
+    <div class="p-3 sm:p-5 flex flex-wrap justify-between items-start gap-2 pointer-events-auto">
+      <div>
+        <h1 class="text-2xl sm:text-3xl text-cyan-400 title-font font-black drop-shadow-[0_0_12px_rgba(34,211,238,0.8)] tracking-wider">HEXA CUBE <span class="text-xs text-purple-400 align-top">PRO</span></h1>
+        <div class="flex items-center gap-3 mt-1 text-xs sm:text-sm font-semibold tracking-wider text-cyan-100/80">
+          <div class="glass-panel px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+            <span id="timer-display" class="title-font">00:00</span>
+          </div>
+          <div class="glass-panel px-2.5 py-0.5 rounded-full">
+            LEFT: <span id="remaining-display" class="text-cyan-300 title-font">--</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col items-end gap-1.5">
+        <div class="flex items-center gap-1.5">
+          <!-- Sound Toggle -->
+          <button id="btn-sound" class="btn-cyber rounded px-2.5 py-1.5 text-xs title-font" title="Toggle Sound">
+            🔊
+          </button>
+          <!-- Auto-Rotate Toggle -->
+          <button id="btn-rotate" class="btn-cyber rounded px-2.5 py-1.5 text-xs title-font active-mode" title="Toggle Auto Rotate">
+            ↻ AUTO
+          </button>
+          <!-- Fullscreen Toggle -->
+          <button id="btn-fullscreen" class="btn-cyber rounded px-2.5 py-1.5 text-xs title-font" title="Toggle Fullscreen">
+            ⛶
+          </button>
+          <select id="difficulty-select" class="bg-slate-900/90 text-cyan-300 border border-cyan-500/50 rounded px-2.5 py-1.5 outline-none focus:border-cyan-400 title-font text-xs sm:text-sm">
+            <option value="1" selected>LV 1</option>
+            <option value="2">LV 2</option>
+            <option value="3">LV 3</option>
+            <option value="4">LV 4</option>
+            <option value="5">LV 5</option>
+            <option value="6">LV 6</option>
+            <option value="7">LV 7</option>
+            <option value="8">LV 8</option>
+            <option value="9">LV 9</option>
+            <option value="10">LV 10</option>
+          </select>
+        </div>
+        <div class="flex gap-1.5 w-full">
+          <button id="btn-giveup" class="btn-cyber rounded px-3 py-1.5 title-font text-xs font-bold tracking-wider text-red-400 border-red-500/50 hover:bg-red-500/30">GIVE UP</button>
+          <button id="btn-new" class="btn-cyber flex-1 rounded px-3 py-1.5 title-font text-xs sm:text-sm font-bold tracking-wider">NEW GAME</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Controls (Numpad & Tools) -->
+    <div class="w-full pb-3 sm:pb-5 px-2 sm:px-0 flex justify-center pointer-events-auto">
+      <div class="glass-panel w-full max-w-xl p-2.5 sm:p-4 rounded-2xl">
+        <!-- Tool Row -->
+        <div class="flex gap-1.5 sm:gap-2 mb-2">
+          <button id="btn-memo" class="btn-cyber flex-1 rounded-lg py-1.5 sm:py-2 title-font text-xs sm:text-sm font-bold tracking-wider flex items-center justify-center gap-1.5">
+            ✏️ MEMO: <span id="memo-status">OFF</span>
+          </button>
+          <button id="btn-undo" class="btn-cyber flex-1 rounded-lg py-1.5 sm:py-2 title-font text-xs sm:text-sm font-bold tracking-wider" disabled>
+            ↶ UNDO
+          </button>
+          <button id="btn-clear" class="btn-cyber flex-1 rounded-lg py-1.5 sm:py-2 title-font text-xs sm:text-sm font-bold tracking-wider text-red-300 border-red-500/40 hover:bg-red-500/30" disabled>
+            ✕ CLEAR
+          </button>
+        </div>
+
+        <!-- Numpad 1-16 -->
+        <div class="grid grid-cols-8 gap-1 sm:gap-1.5" id="numpad-container">
+          <!-- Injected by JS -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Win Modal -->
+  <div id="win-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm transition-opacity duration-500 opacity-0">
+    <div class="glass-panel rounded-2xl p-8 sm:p-10 text-center transform scale-90 transition-transform duration-500 max-w-sm w-full mx-4" id="win-content">
+      <div class="text-5xl mb-3">🏆</div>
+      <h2 class="text-3xl sm:text-4xl title-font text-cyan-300 font-black mb-2 drop-shadow-[0_0_15px_rgba(34,211,238,1)]">CLEARED!</h2>
+      <p class="text-cyan-100/80 mb-4 text-base sm:text-lg">3D 16-Number Matrix Synchronized.</p>
+      <div class="bg-slate-900/60 border border-cyan-500/30 rounded-xl p-3 mb-6">
+        <div class="text-xs text-cyan-400 title-font tracking-widest">CLEAR TIME</div>
+        <div id="win-time" class="text-2xl title-font font-bold text-white mt-1">00:00</div>
+      </div>
+      <button id="btn-play-again" class="w-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 title-font font-black tracking-widest py-3 px-8 rounded-full transition-all shadow-[0_0_20px_rgba(34,211,238,0.6)] hover:scale-105">PLAY NEXT</button>
+    </div>
+  </div>
+
+  <!-- Give Up Modal -->
+  <div id="giveup-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm transition-opacity duration-300 opacity-0">
+    <div class="glass-panel rounded-2xl p-7 sm:p-9 text-center transform scale-90 transition-transform duration-300 max-w-sm w-full mx-4" id="giveup-content">
+      <h2 class="text-2xl sm:text-3xl title-font text-red-400 font-bold mb-3 drop-shadow-[0_0_10px_rgba(255,0,0,0.8)]">SYSTEM OVERRIDE?</h2>
+      <p class="text-red-100/90 mb-7 text-base sm:text-lg">ギブアップして正解を表示しますか？</p>
+      <div class="flex justify-center gap-3">
+        <button id="btn-giveup-cancel" class="bg-slate-700 hover:bg-slate-600 text-white title-font font-bold tracking-widest py-2.5 px-6 rounded-full transition-all text-sm">CANCEL</button>
+        <button id="btn-giveup-confirm" class="bg-red-600 hover:bg-red-500 text-white title-font font-bold tracking-widest py-2.5 px-6 rounded-full transition-all shadow-[0_0_15px_rgba(255,0,0,0.4)] text-sm">CONFIRM</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/**
+ * 1. Sound Synthesizer (Web Audio API - No external URLs)
+ */
+let audioCtx = null;
+let soundEnabled = true;
+
+function playSound(type) {
+  if (!soundEnabled) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    if (type === 'select') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(780, now + 0.05);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    } else if (type === 'input') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.08);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    } else if (type === 'error') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(180, now);
+      osc.frequency.linearRampToValueAtTime(120, now + 0.15);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now);
+      osc.stop(now + 0.16);
+    } else if (type === 'clear') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(300, now);
+      osc.frequency.exponentialRampToValueAtTime(150, now + 0.07);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } else if (type === 'win') {
+      const notes = [523.25, 659.25, 783.99, 1046.50];
+      notes.forEach((freq, idx) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'triangle';
+        o.connect(g);
+        g.connect(audioCtx.destination);
+        o.frequency.setValueAtTime(freq, now + idx * 0.12);
+        g.gain.setValueAtTime(0.1, now + idx * 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.4);
+        o.start(now + idx * 0.12);
+        o.stop(now + idx * 0.12 + 0.4);
+      });
+    }
+  } catch (e) { /* Ignore audio errors */ }
+}
+
+/**
+ * 2. Core Logic: 3D Hexa Sudoku (96 Cells)
+ */
+class Cell {
+  constructor(id, face, r, c) {
+    this.id = id;
+    this.face = face; // 0:F, 1:R, 2:B, 3:L, 4:U, 5:D
+    this.r = r;
+    this.c = c;
+    this.groups = [];
+    this.value = 0;
+    this.solution = 0;
+    this.isGiven = false;
+    this.isError = false;
+    this.memos = new Set(); // Candidate memos
+    
+    this.baseMesh = null;
+    this.textMesh = null;
+    this.memoMesh = null;
+    this.memoCanvas = null;
+    this.memoTexture = null;
+  }
+}
+
+const cells = [];
+const groups = [];
+let historyStack = [];
+let isMemoMode = false;
+let autoRotate = true;
+let timerInterval = null;
+let elapsedSeconds = 0;
+
+function initLogic() {
+  for (let f = 0; f < 6; f++) {
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        cells.push(new Cell(f * 16 + r * 4 + c, f, r, c));
+      }
+    }
+  }
+
+  // 1. Faces
+  for (let f = 0; f < 6; f++) {
+    const g = [];
+    for (let i = 0; i < 16; i++) g.push(cells[f * 16 + i]);
+    groups.push(g);
+  }
+  // 2. Y bands (L -> F -> R -> B)
+  for (let r = 0; r < 4; r++) {
+    const g = [];
+    for (let c = 0; c < 4; c++) {
+      g.push(cells[3 * 16 + r * 4 + c]);
+      g.push(cells[0 * 16 + r * 4 + c]);
+      g.push(cells[1 * 16 + r * 4 + c]);
+      g.push(cells[2 * 16 + r * 4 + c]);
+    }
+    groups.push(g);
+  }
+  // 3. X bands (U -> F -> D -> B)
+  for (let c = 0; c < 4; c++) {
+    const g = [];
+    for (let r = 0; r < 4; r++) {
+      g.push(cells[4 * 16 + r * 4 + c]);
+      g.push(cells[0 * 16 + r * 4 + c]);
+      g.push(cells[5 * 16 + r * 4 + c]);
+      g.push(cells[2 * 16 + (3 - r) * 4 + (3 - c)]);
+    }
+    groups.push(g);
+  }
+  // 4. Z bands (U -> R -> D -> L)
+  for (let i = 0; i < 4; i++) {
+    const g = [];
+    for (let j = 0; j < 4; j++) {
+      g.push(cells[4 * 16 + (3 - i) * 4 + j]);
+      g.push(cells[1 * 16 + j * 4 + i]);
+      g.push(cells[5 * 16 + i * 4 + j]);
+      g.push(cells[3 * 16 + j * 4 + (3 - i)]);
+    }
+    groups.push(g);
+  }
+  groups.forEach(g => g.forEach(c => c.groups.push(g)));
+}
+
+function getDomainMask(cell) {
+  let mask = 0;
+  for (let i = 0; i < cell.groups.length; i++) {
+    const g = cell.groups[i];
+    for (let j = 0; j < g.length; j++) {
+      const v = g[j].value;
+      if (v !== 0) mask |= (1 << v);
+    }
+  }
+  return mask;
+}
+
+function getDomainCount(mask) {
+  let c = 0;
+  for (let i = 1; i <= 16; i++) if ((mask & (1 << i)) === 0) c++;
+  return c;
+}
+
+function getDomainList(mask) {
+  const d = [];
+  for (let i = 1; i <= 16; i++) if ((mask & (1 << i)) === 0) d.push(i);
+  return d;
+}
+
+function solveBacktrack() {
+  const empty = cells.filter(c => c.value === 0);
+  if (empty.length === 0) return true;
+  
+  let minDomain = 17, bestCell = null, bestMask = 0;
+  for (let i = 0; i < empty.length; i++) {
+    const c = empty[i];
+    const mask = getDomainMask(c);
+    const len = getDomainCount(mask);
+    if (len === 0) return false;
+    if (len < minDomain) {
+      minDomain = len;
+      bestCell = c;
+      bestMask = mask;
+      if (minDomain === 1) break;
+    }
+  }
+  
+  const domain = getDomainList(bestMask);
+  domain.sort(() => Math.random() - 0.5);
+  for (let i = 0; i < domain.length; i++) {
+    bestCell.value = domain[i];
+    if (solveBacktrack()) return true;
+    bestCell.value = 0;
+  }
+  return false;
+}
+
+function countSolutions(limit = 2, timeoutMs = 80) {
+  let count = 0;
+  const startTime = Date.now();
+  let timeOut = false;
+
+  function solve() {
+    if (timeOut) return;
+    if (Date.now() - startTime > timeoutMs) { timeOut = true; return; }
+    const empty = cells.filter(c => c.value === 0);
+    if (empty.length === 0) { count++; return; }
+    
+    let minDomain = 17, bestCell = null, bestMask = 0;
+    for (let i = 0; i < empty.length; i++) {
+      const c = empty[i];
+      const mask = getDomainMask(c);
+      const len = getDomainCount(mask);
+      if (len === 0) return;
+      if (len < minDomain) {
+        minDomain = len;
+        bestCell = c;
+        bestMask = mask;
+        if (minDomain === 1) break;
+      }
+    }
+    const domain = getDomainList(bestMask);
+    for (let i = 0; i < domain.length; i++) {
+      bestCell.value = domain[i];
+      solve();
+      bestCell.value = 0;
+      if (count >= limit || timeOut) return;
+    }
+  }
+  solve();
+  return timeOut ? limit : count;
+}
+
+function generateFullBoard() {
+  cells.forEach(c => { c.value = 0; c.isError = false; c.isGiven = false; c.memos.clear(); });
+  solveBacktrack();
+  const mapping = Array.from({ length: 16 }, (_, i) => i + 1).sort(() => Math.random() - 0.5);
+  cells.forEach(c => {
+    c.value = mapping[c.value - 1];
+    c.solution = c.value;
+  });
+}
+
+async function createPuzzleAsync(difficulty) {
+  const holeMap = { '1': 12, '2': 24, '3': 34, '4': 44, '5': 54, '6': 64, '7': 72, '8': 78, '9': 84, '10': 92 };
+  const targetHoles = holeMap[difficulty] || 44;
+  const indices = Array.from({ length: 96 }, (_, i) => i).sort(() => Math.random() - 0.5);
+  
+  let holes = 0;
+  cells.forEach(c => c.isGiven = true);
+  const loadingText = document.getElementById('loading-text');
+
+  for (let i = 0; i < 96; i++) {
+    if (holes >= targetHoles) break;
+    const cell = cells[indices[i]];
+    const backup = cell.value;
+    cell.value = 0;
+    cell.isGiven = false;
+    
+    if (countSolutions(2, 60) === 1) {
+      holes++;
+    } else {
+      cell.value = backup;
+      cell.isGiven = true;
+    }
+    if (i % 3 === 0) {
+      loadingText.innerText = `GENERATING... ${Math.floor((i / 96) * 100)}%`;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  }
+  loadingText.innerText = `MATRIX READY`;
+}
+
+function checkErrors() {
+  cells.forEach(c => c.isError = false);
+  let errorCount = 0;
+  groups.forEach(g => {
+    const counts = {};
+    g.forEach(c => { if (c.value !== 0) counts[c.value] = (counts[c.value] || 0) + 1; });
+    g.forEach(c => {
+      if (c.value !== 0 && counts[c.value] > 1) {
+        c.isError = true;
+        errorCount++;
+      }
+    });
+  });
+  return errorCount === 0;
+}
+
+/**
+ * 3. Three.js Rendering
+ */
+let scene, camera, renderer, controls;
+const cubeGroup = new THREE.Group();
+const numberTextures = [];
+let selectedCell = null;
+let isGameOver = false;
+const shootingStars = [];
+
+const COLOR_EMPTY = 0x0b1120;
+const COLOR_GIVEN = 0x1e293b;
+const COLOR_USER = 0x083344;
+const COLOR_SELECTED = 0x0284c7;
+const COLOR_HIGHLIGHT = 0x166534;
+const COLOR_RELATED = 0x172554;
+const COLOR_ERROR = 0x991b1b;
+
+function createTextures() {
+  for (let i = 0; i <= 16; i++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 128, 128);
+    if (i > 0) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 72px "Orbitron", "Rajdhani", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(i.toString(), 64, 68);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    numberTextures[i] = texture;
+  }
+}
+
+function updateCellMemoTexture(cell) {
+  if (!cell.memoCanvas) {
+    cell.memoCanvas = document.createElement('canvas');
+    cell.memoCanvas.width = 128;
+    cell.memoCanvas.height = 128;
+    cell.memoTexture = new THREE.CanvasTexture(cell.memoCanvas);
+    cell.memoTexture.minFilter = THREE.LinearFilter;
+    cell.memoMesh.material.map = cell.memoTexture;
+    cell.memoMesh.material.needsUpdate = true;
+  }
+  const ctx = cell.memoCanvas.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  if (cell.value === 0 && cell.memos.size > 0) {
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 20px "Rajdhani", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    cell.memos.forEach(num => {
+      const idx = num - 1;
+      const col = idx % 4;
+      const row = Math.floor(idx / 4);
+      const x = 18 + col * 30;
+      const y = 20 + row * 29;
+      ctx.fillText(num.toString(), x, y);
+    });
+  }
+  cell.memoTexture.needsUpdate = true;
+}
+
+function initThreeJS() {
+  const container = document.getElementById('canvas-container');
+  scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x030712, 0.025);
+
+  camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(8, 6, 12.5);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  container.appendChild(renderer.domElement);
+
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.06;
+  controls.enablePan = false;
+  controls.minDistance = 6;
+  controls.maxDistance = 24;
+
+  createTextures();
+
+  // Outer glowing wireframe frame to make the 6 faces clearly distinguishable
+  const boxGeo = new THREE.BoxGeometry(4.04, 4.04, 4.04);
+  const boxEdges = new THREE.EdgesGeometry(boxGeo);
+  const boxLine = new THREE.LineSegments(boxEdges, new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.7 }));
+  cubeGroup.add(boxLine);
+
+  const cellSize = 0.94;
+  const geometry = new THREE.PlaneGeometry(cellSize, cellSize);
+  
+  cells.forEach(cell => {
+    const baseMat = new THREE.MeshBasicMaterial({ color: COLOR_EMPTY, side: THREE.DoubleSide, transparent: true, opacity: 0.95 });
+    const baseMesh = new THREE.Mesh(geometry, baseMat);
+    
+    const edges = new THREE.EdgesGeometry(geometry);
+    const edgeLines = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.35 }));
+    baseMesh.add(edgeLines);
+    
+    const textMat = new THREE.MeshBasicMaterial({ map: numberTextures[0], transparent: true, depthWrite: false });
+  const textMesh = new THREE.Mesh(geometry, textMat);
+  textMesh.position.z = 0.025;
+  textMesh.renderOrder = 2;
+  baseMesh.add(textMesh);
+
+  const memoMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+  const memoMesh = new THREE.Mesh(geometry, memoMat);
+  memoMesh.position.z = 0.015;
+  memoMesh.renderOrder = 1;
+  baseMesh.add(memoMesh);
+    
+    const px = (cell.c - 1.5);
+    const py = (1.5 - cell.r);
+    const pz = 2.0;
+
+    switch (cell.face) {
+      case 0: baseMesh.position.set(px, py, pz); break;
+      case 1: baseMesh.position.set(pz, py, -px); baseMesh.rotation.y = Math.PI / 2; break;
+      case 2: baseMesh.position.set(-px, py, -pz); baseMesh.rotation.y = Math.PI; break;
+      case 3: baseMesh.position.set(-pz, py, px); baseMesh.rotation.y = -Math.PI / 2; break;
+      case 4: baseMesh.position.set(px, pz, -py); baseMesh.rotation.x = -Math.PI / 2; break;
+      case 5: baseMesh.position.set(px, -pz, py); baseMesh.rotation.x = Math.PI / 2; break;
+    }
+    
+    baseMesh.userData = { cell };
+    cell.baseMesh = baseMesh;
+    cell.textMesh = textMesh;
+    cell.memoMesh = memoMesh;
+    cubeGroup.add(baseMesh);
+  });
+  
+  scene.add(cubeGroup);
+
+  // Starfield
+  const starsGeo = new THREE.BufferGeometry();
+  const starsMat = new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.06, transparent: true, opacity: 0.55 });
+  const starsVerts = [];
+  for (let i = 0; i < 1200; i++) {
+    starsVerts.push(THREE.MathUtils.randFloatSpread(60), THREE.MathUtils.randFloatSpread(60), THREE.MathUtils.randFloatSpread(60));
+  }
+  starsGeo.setAttribute('position', new THREE.Float32BufferAttribute(starsVerts, 3));
+  scene.add(new THREE.Points(starsGeo, starsMat));
+
+  window.addEventListener('resize', onWindowResize, false);
+  
+  const raycaster = new THREE.Raycaster();
+  const pointerDownPos = new THREE.Vector2();
+
+  renderer.domElement.addEventListener('pointerdown', (e) => pointerDownPos.set(e.clientX, e.clientY));
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (e.target.tagName !== 'CANVAS') return;
+    if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 6) {
+      const pointer = new THREE.Vector2(
+        (e.clientX / window.innerWidth) * 2 - 1,
+        -(e.clientY / window.innerHeight) * 2 + 1
+      );
+      raycaster.setFromCamera(pointer, camera);
+      const intersects = raycaster.intersectObjects(cubeGroup.children, false);
+      if (intersects.length > 0 && intersects[0].object.userData.cell) {
+        selectedCell = intersects[0].object.userData.cell;
+        popAnimation(selectedCell.baseMesh);
+        playSound('select');
+      } else {
+        selectedCell = null;
+      }
+      updateVisuals();
+    }
+  });
+}
+
+function createShootingStar() {
+  const material = new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.8 });
+  const startX = (Math.random() - 0.5) * 60;
+  const startY = (Math.random() - 0.5) * 40 + 20;
+  const startZ = (Math.random() - 0.5) * 60 - 20;
+  const dir = new THREE.Vector3((Math.random() - 0.5) * 20, -(Math.random() * 20 + 20), (Math.random() - 0.5) * 20).normalize();
+  const points = [new THREE.Vector3(startX, startY, startZ), new THREE.Vector3(startX, startY, startZ)];
+  const geometry = new THREE.BufferGeometry().setFromPoints(points);
+  const line = new THREE.Line(geometry, material);
+  scene.add(line);
+  shootingStars.push({ mesh: line, pos: new THREE.Vector3(startX, startY, startZ), velocity: dir.multiplyScalar(Math.random() * 1.2 + 0.6), life: 0, maxLife: Math.random() * 50 + 30 });
+}
+
+function updateShootingStars() {
+  if (Math.random() < 0.015) createShootingStar();
+  for (let i = shootingStars.length - 1; i >= 0; i--) {
+    const star = shootingStars[i];
+    star.pos.add(star.velocity);
+    const p = star.mesh.geometry.attributes.position.array;
+    p[0] = star.pos.x; p[1] = star.pos.y; p[2] = star.pos.z;
+    p[3] = star.pos.x - star.velocity.x * 4; p[4] = star.pos.y - star.velocity.y * 4; p[5] = star.pos.z - star.velocity.z * 4;
+    star.mesh.geometry.attributes.position.needsUpdate = true;
+    star.life++;
+    star.mesh.material.opacity = 1 - (star.life / star.maxLife);
+    if (star.life >= star.maxLife) {
+      scene.remove(star.mesh);
+      star.mesh.geometry.dispose();
+      star.mesh.material.dispose();
+      shootingStars.splice(i, 1);
+    }
+  }
+}
+
+function onWindowResize() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function popAnimation(mesh) {
+  new TWEEN.Tween(mesh.scale).to({ x: 0.85, y: 0.85, z: 0.85 }, 60).yoyo(true).repeat(1).start();
+}
+
+/**
+ * 4. UI & Game State Updates
+ */
+function formatTime(sec) {
+  const m = Math.floor(sec / 60).toString().padStart(2, '0');
+  const s = (sec % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function startTimer() {
+  clearInterval(timerInterval);
+  elapsedSeconds = 0;
+  document.getElementById('timer-display').innerText = '00:00';
+  timerInterval = setInterval(() => {
+    if (!isGameOver) {
+      elapsedSeconds++;
+      document.getElementById('timer-display').innerText = formatTime(elapsedSeconds);
+    }
+  }, 1000);
+}
+
+function updateNumpadUI() {
+  const container = document.getElementById('numpad-container');
+  if (!container) return;
+  const buttons = container.querySelectorAll('button');
+  const isDisabled = (!selectedCell || selectedCell.isGiven || isGameOver);
+  
+  // Count how many times each number 1-16 appears on the board
+  const counts = new Array(17).fill(0);
+  cells.forEach(c => { if (c.value > 0) counts[c.value]++; });
+
+  buttons.forEach((btn, idx) => {
+    const num = idx + 1;
+    btn.disabled = isDisabled;
+    const badge = btn.querySelector('.num-count');
+    if (badge) badge.innerText = `${counts[num]}/6`;
+    if (counts[num] >= 6) {
+      btn.classList.add('completed-num');
+    } else {
+      btn.classList.remove('completed-num');
+    }
+  });
+
+  document.getElementById('btn-clear').disabled = isDisabled;
+  document.getElementById('btn-undo').disabled = (historyStack.length === 0 || isGameOver);
+}
+
+function updateVisuals() {
+  const isOk = checkErrors();
+  let remaining = 0;
+  
+  cells.forEach(cell => {
+    if (cell.value === 0) remaining++;
+    const isSel = (cell === selectedCell);
+    const isHighlight = selectedCell && selectedCell.value !== 0 && cell.value === selectedCell.value;
+    const isRelated = selectedCell && !isSel && selectedCell.groups.some(g => g.includes(cell));
+    
+    let bgColor = COLOR_EMPTY;
+    if (cell.isError) bgColor = COLOR_ERROR;
+    else if (isSel) bgColor = COLOR_SELECTED;
+    else if (isHighlight) bgColor = COLOR_HIGHLIGHT;
+    else if (isRelated) bgColor = COLOR_RELATED;
+    else if (cell.isGiven) bgColor = COLOR_GIVEN;
+    else if (cell.value !== 0) bgColor = COLOR_USER;
+    
+    cell.baseMesh.material.color.setHex(bgColor);
+    cell.textMesh.material.map = numberTextures[cell.value];
+    cell.textMesh.material.needsUpdate = true;
+    cell.textMesh.visible = (cell.value !== 0);
+    cell.memoMesh.visible = (cell.value === 0 && cell.memos.size > 0);
+    updateCellMemoTexture(cell);
+    
+    if (cell.isGiven) cell.textMesh.material.color.setHex(0xffffff);
+    else if (cell.isError) cell.textMesh.material.color.setHex(0xfca5a5);
+    else if (isGameOver) cell.textMesh.material.color.setHex(0xfde047);
+    else cell.textMesh.material.color.setHex(0x38bdf8);
+  });
+
+  document.getElementById('remaining-display').innerText = remaining;
+  updateNumpadUI();
+
+  if (isOk && remaining === 0 && !isGameOver) {
+    isGameOver = true;
+    clearInterval(timerInterval);
+    playSound('win');
+    showWinModal();
+  }
+}
+
+function buildNumpad() {
+  const container = document.getElementById('numpad-container');
+  container.innerHTML = '';
+  for (let i = 1; i <= 16; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'btn-cyber rounded-lg py-1.5 sm:py-2 flex flex-col items-center justify-center leading-tight';
+    btn.innerHTML = `<span class="text-sm sm:text-lg title-font font-bold">${i}</span><span class="num-count text-[9px] sm:text-[10px] text-cyan-300/60 font-semibold">0/6</span>`;
+    btn.onclick = () => handleInput(i);
+    container.appendChild(btn);
+  }
+  document.getElementById('btn-clear').onclick = () => handleInput(0);
+}
+
+function handleInput(val) {
+  if (!selectedCell || selectedCell.isGiven || isGameOver) return;
+
+  // Save state for Undo
+  historyStack.push({
+    cell: selectedCell,
+    prevVal: selectedCell.value,
+    prevMemos: new Set(selectedCell.memos)
+  });
+
+  if (val === 0) {
+    selectedCell.value = 0;
+    selectedCell.memos.clear();
+    playSound('clear');
+  } else if (isMemoMode) {
+    selectedCell.value = 0;
+    if (selectedCell.memos.has(val)) selectedCell.memos.delete(val);
+    else selectedCell.memos.add(val);
+    playSound('select');
+  } else {
+    selectedCell.value = val;
+    selectedCell.memos.clear();
+    const isOk = checkErrors();
+    playSound(isOk || !selectedCell.isError ? 'input' : 'error');
+  }
+  updateVisuals();
+}
+
+// Undo
+document.getElementById('btn-undo').onclick = () => {
+  if (historyStack.length === 0 || isGameOver) return;
+  const last = historyStack.pop();
+  last.cell.value = last.prevVal;
+  last.cell.memos = last.prevMemos;
+  selectedCell = last.cell;
+  playSound('clear');
+  updateVisuals();
+};
+
+// Memo Toggle
+document.getElementById('btn-memo').onclick = () => {
+  isMemoMode = !isMemoMode;
+  const btn = document.getElementById('btn-memo');
+  document.getElementById('memo-status').innerText = isMemoMode ? 'ON' : 'OFF';
+  btn.classList.toggle('active-mode', isMemoMode);
+  playSound('select');
+};
+
+// Sound Toggle
+document.getElementById('btn-sound').onclick = () => {
+  soundEnabled = !soundEnabled;
+  document.getElementById('btn-sound').innerText = soundEnabled ? '🔊' : '🔇';
+};
+
+// Auto-Rotate Toggle
+document.getElementById('btn-rotate').onclick = () => {
+  autoRotate = !autoRotate;
+  document.getElementById('btn-rotate').classList.toggle('active-mode', autoRotate);
+};
+
+// Fullscreen Toggle
+document.getElementById('btn-fullscreen').onclick = () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen().catch(() => {});
+  }
+};
+document.addEventListener('fullscreenchange', () => {
+  const btn = document.getElementById('btn-fullscreen');
+  if (document.fullscreenElement) {
+    btn.classList.add('active-mode');
+    btn.innerText = '❐';
+  } else {
+    btn.classList.remove('active-mode');
+    btn.innerText = '⛶';
+  }
+});
+
+// Keyboard Shortcuts
+window.addEventListener('keydown', (e) => {
+  if (!selectedCell || selectedCell.isGiven || isGameOver) return;
+  const key = e.key.toUpperCase();
+  let val = -1;
+  if (key >= '1' && key <= '9') val = parseInt(key);
+  else if (key === 'A') val = 10;
+  else if (key === 'B') val = 11;
+  else if (key === 'C') val = 12;
+  else if (key === 'D') val = 13;
+  else if (key === 'E') val = 14;
+  else if (key === 'F') val = 15;
+  else if (key === 'G') val = 16;
+  else if (key === 'BACKSPACE' || key === 'DELETE' || key === '0') val = 0;
+  else if (key === 'M') { document.getElementById('btn-memo').click(); return; }
+  else if (key === 'Z' && (e.ctrlKey || e.metaKey)) { document.getElementById('btn-undo').click(); return; }
+  if (val !== -1) handleInput(val);
+});
+
+// Modals & New Game
+document.getElementById('btn-new').onclick = () => startNewGame(document.getElementById('difficulty-select').value);
+
+document.getElementById('btn-giveup').onclick = () => {
+  if (isGameOver) return;
+  const modal = document.getElementById('giveup-modal');
+  modal.classList.remove('hidden'); modal.classList.add('flex');
+  setTimeout(() => { modal.classList.remove('opacity-0'); document.getElementById('giveup-content').classList.remove('scale-90'); }, 20);
+};
+document.getElementById('btn-giveup-cancel').onclick = () => {
+  const modal = document.getElementById('giveup-modal');
+  modal.classList.add('opacity-0');
+  setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('flex'); }, 300);
+};
+document.getElementById('btn-giveup-confirm').onclick = () => {
+  const modal = document.getElementById('giveup-modal');
+  modal.classList.add('opacity-0');
+  setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('flex'); }, 300);
+  isGameOver = true;
+  clearInterval(timerInterval);
+  selectedCell = null;
+  cells.forEach(c => { if (!c.isGiven) { c.value = c.solution; c.isError = false; c.memos.clear(); } });
+  updateVisuals();
+};
+
+document.getElementById('btn-play-again').onclick = () => {
+  const modal = document.getElementById('win-modal');
+  modal.classList.add('opacity-0');
+  setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('flex'); }, 400);
+  startNewGame(document.getElementById('difficulty-select').value);
+};
+
+function showWinModal() {
+  document.getElementById('win-time').innerText = formatTime(elapsedSeconds);
+  const modal = document.getElementById('win-modal');
+  modal.classList.remove('hidden'); modal.classList.add('flex');
+  setTimeout(() => { modal.classList.remove('opacity-0'); document.getElementById('win-content').classList.remove('scale-90'); }, 50);
+}
+
+function animateCubeEntrance() {
+  cubeGroup.scale.set(0.01, 0.01, 0.01);
+  cubeGroup.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+  new TWEEN.Tween(cubeGroup.scale).to({ x: 1, y: 1, z: 1 }, 1200).easing(TWEEN.Easing.Elastic.Out).start();
+  new TWEEN.Tween(cubeGroup.rotation).to({ x: 0, y: 0, z: 0 }, 1500).easing(TWEEN.Easing.Cubic.Out).start();
+}
+
+async function startNewGame(difficulty) {
+  const loader = document.getElementById('loading');
+  loader.style.display = 'flex';
+  setTimeout(() => loader.style.opacity = '1', 10);
+  await new Promise(resolve => setTimeout(resolve, 80));
+
+  selectedCell = null;
+  isGameOver = false;
+  historyStack = [];
+  generateFullBoard();
+  await createPuzzleAsync(difficulty);
+  updateVisuals();
+  startTimer();
+
+  loader.style.opacity = '0';
+  setTimeout(() => loader.style.display = 'none', 400);
+  animateCubeEntrance();
+}
+
+function animate(time) {
+  requestAnimationFrame(animate);
+  TWEEN.update(time);
+  controls.update();
+  if (autoRotate && !isGameOver) {
+    cubeGroup.rotation.y += 0.0008;
+    cubeGroup.rotation.x += 0.0003;
+  }
+  updateShootingStars();
+  renderer.render(scene, camera);
+}
+
+window.onload = async () => {
+  buildNumpad();
+  initLogic();
+  await document.fonts.ready;
+  initThreeJS();
+  startNewGame('1');
+  animate();
+};
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+}
+</script>
+</body>
+</html>
