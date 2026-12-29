@@ -135,7 +135,7 @@
   <!-- UI Overlay -->
   <div id="ui-layer">
     <!-- Top Header -->
-    <div class="p-3 sm:p-5 flex flex-wrap justify-between items-start gap-2 pointer-events-auto">
+    <div id="top-bar" class="p-3 sm:p-5 flex flex-wrap justify-between items-start gap-2 pointer-events-auto">
       <div>
         <h1 class="text-2xl sm:text-3xl text-cyan-400 title-font font-black drop-shadow-[0_0_12px_rgba(34,211,238,0.8)] tracking-wider">HEXA CUBE <span class="text-xs text-purple-400 align-top">PRO</span></h1>
         <div class="flex items-center gap-3 mt-1 text-xs sm:text-sm font-semibold tracking-wider text-cyan-100/80">
@@ -184,7 +184,7 @@
     </div>
 
     <!-- Bottom Controls (Numpad & Tools) -->
-    <div class="w-full pb-3 sm:pb-5 px-2 sm:px-0 flex justify-center pointer-events-auto">
+    <div id="bottom-bar" class="w-full pb-3 sm:pb-5 px-2 sm:px-0 flex justify-center pointer-events-auto">
       <div class="glass-panel w-full max-w-xl p-2.5 sm:p-4 rounded-2xl">
         <!-- Tool Row -->
         <div class="flex gap-1.5 sm:gap-2 mb-2">
@@ -322,6 +322,7 @@ class Cell {
     this.memoMesh = null;
     this.memoCanvas = null;
     this.memoTexture = null;
+    this.memoKey = null; // Avoid redrawing unchanged candidate textures
   }
 }
 
@@ -567,6 +568,14 @@ function createTextures() {
 }
 
 function updateCellMemoTexture(cell) {
+  const memoKey = cell.value === 0
+    ? Array.from(cell.memos).sort((a, b) => a - b).join(',')
+    : '';
+  if (cell.memoKey === memoKey) return;
+  cell.memoKey = memoKey;
+
+  // Most cells have no notes. Do not allocate 96 canvases/textures on every move.
+  if (!memoKey && !cell.memoCanvas) return;
   if (!cell.memoCanvas) {
     cell.memoCanvas = document.createElement('canvas');
     cell.memoCanvas.width = 128;
@@ -576,14 +585,16 @@ function updateCellMemoTexture(cell) {
     cell.memoMesh.material.map = cell.memoTexture;
     cell.memoMesh.material.needsUpdate = true;
   }
+
   const ctx = cell.memoCanvas.getContext('2d');
   ctx.clearRect(0, 0, 128, 128);
-  if (cell.value === 0 && cell.memos.size > 0) {
+  if (memoKey) {
     ctx.fillStyle = '#fde047';
     ctx.font = 'bold 20px "Rajdhani", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    cell.memos.forEach(num => {
+    memoKey.split(',').forEach(value => {
+      const num = Number(value);
       const idx = num - 1;
       const col = idx % 4;
       const row = Math.floor(idx / 4);
@@ -614,6 +625,9 @@ function initThreeJS() {
   controls.enablePan = false;
   controls.minDistance = 6;
   controls.maxDistance = 24;
+  onWindowResize();
+  camera.position.sub(controls.target).setLength(controls.minDistance * 1.12).add(controls.target);
+  controls.update();
 
   createTextures();
 
@@ -687,14 +701,16 @@ function initThreeJS() {
   renderer.domElement.addEventListener('pointerup', (e) => {
     if (e.target.tagName !== 'CANVAS') return;
     if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 6) {
+      const rect = renderer.domElement.getBoundingClientRect();
       const pointer = new THREE.Vector2(
-        (e.clientX / window.innerWidth) * 2 - 1,
-        -(e.clientY / window.innerHeight) * 2 + 1
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
       );
       raycaster.setFromCamera(pointer, camera);
       const intersects = raycaster.intersectObjects(cubeGroup.children, false);
-      if (intersects.length > 0 && intersects[0].object.userData.cell) {
-        selectedCell = intersects[0].object.userData.cell;
+      const hit = intersects.find(intersection => intersection.object.userData.cell);
+      if (hit) {
+        selectedCell = hit.object.userData.cell;
         popAnimation(selectedCell.baseMesh);
         playSound('select');
       } else {
@@ -739,9 +755,29 @@ function updateShootingStars() {
 }
 
 function onWindowResize() {
-  camera.aspect = window.innerWidth / window.innerHeight;
+  // Keep the whole interactive cube in the space between the two UI panels.
+  const container = document.getElementById('canvas-container');
+  const top = document.getElementById('top-bar').getBoundingClientRect().bottom + 4;
+  const bottom = document.getElementById('bottom-bar').getBoundingClientRect().top - 4;
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(60, bottom - top);
+  container.style.top = `${top}px`;
+  container.style.height = `${height}px`;
+  camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(width, height);
+
+  // Bound zoom for the cube's enclosing sphere, including rotated faces.
+  const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+  const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * camera.aspect);
+  const limitingHalfFov = Math.min(verticalHalfFov, horizontalHalfFov);
+  controls.minDistance = (Math.sqrt(12) * 1.05) / Math.sin(limitingHalfFov);
+  controls.maxDistance = Math.max(24, controls.minDistance * 2);
+  const offset = camera.position.clone().sub(controls.target);
+  if (offset.length() < controls.minDistance) {
+    camera.position.copy(controls.target).add(offset.setLength(controls.minDistance));
+    controls.update();
+  }
 }
 
 function popAnimation(mesh) {
@@ -1034,10 +1070,14 @@ window.onload = async () => {
   animate();
 };
 </script>
+
 <script>
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
-}
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js', { scope: './' })
+        .catch(error => console.warn('PWA service worker registration failed:', error));
+    });
+  }
 </script>
 </body>
 </html>

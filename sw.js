@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hexa-cube-sudoku-v1';
+const CACHE_NAME = 'hexa-cube-sudoku-v2';
 const CORE_FILES = [
   './', './index.html', './manifest.webmanifest',
   './assets/tailwind.js', './assets/three.min.js', './assets/OrbitControls.js', './assets/tween.umd.js', './assets/fonts.css',
